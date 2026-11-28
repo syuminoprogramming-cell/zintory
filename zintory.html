@@ -1,0 +1,1467 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ZINTORY  - Retro Arcade</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Noto+Sans+JP:wght@500;700;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #050508;
+            --neon-cyan: #00f3ff;
+            --neon-pink: #ff007f;
+            --neon-yellow: #ffe600;
+            --neon-green: #00ff66;
+            --neon-orange: #ff5500;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: #ffffff;
+            font-family: 'Noto Sans JP', sans-serif;
+            overflow: hidden;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .arcade-font {
+            font-family: 'Press Start 2P', 'Noto Sans JP', monospace;
+        }
+
+        /* CRT Scanline Effect */
+        .crt-overlay {
+            background: linear-gradient(
+                rgba(18, 16, 16, 0) 50%, 
+                rgba(0, 0, 0, 0.35) 50%
+            ), linear-gradient(
+                90deg,
+                rgba(255, 0, 0, 0.04),
+                rgba(0, 255, 0, 0.01),
+                rgba(0, 0, 255, 0.04)
+            );
+            background-size: 100% 3px, 6px 100%;
+            pointer-events: none;
+        }
+
+        .neon-border {
+            box-shadow: 0 0 12px rgba(0, 243, 255, 0.35), inset 0 0 12px rgba(0, 243, 255, 0.2);
+            border: 2px solid #00f3ff;
+        }
+
+        .neon-text-cyan {
+            text-shadow: 0 0 8px rgba(0, 243, 255, 0.8), 0 0 16px rgba(0, 243, 255, 0.4);
+        }
+
+        .neon-text-pink {
+            text-shadow: 0 0 8px rgba(255, 0, 127, 0.8), 0 0 16px rgba(255, 0, 127, 0.4);
+        }
+
+        .neon-text-yellow {
+            text-shadow: 0 0 8px rgba(255, 230, 0, 0.8), 0 0 16px rgba(255, 230, 0, 0.4);
+        }
+
+        /* Arcade Push Buttons */
+        .arcade-btn {
+            background: linear-gradient(180deg, #2a2a3a 0%, #161622 100%);
+            border: 2px solid #4a4a6a;
+            box-shadow: 0 4px 0 #0a0a10, 0 0 10px rgba(0, 243, 255, 0.2);
+            transition: transform 0.06s, box-shadow 0.06s, border-color 0.15s;
+        }
+        .arcade-btn:active, .arcade-btn.active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 #0a0a10, 0 0 15px rgba(0, 243, 255, 0.6);
+            border-color: #00f3ff;
+        }
+
+        .btn-fast {
+            background: linear-gradient(180deg, #0055aa 0%, #002b55 100%);
+            border-color: #00aaff;
+            box-shadow: 0 4px 0 #001122, 0 0 12px rgba(0, 170, 255, 0.4);
+        }
+        .btn-fast:active, .btn-fast.active {
+            background: linear-gradient(180deg, #0088ff 0%, #004488 100%);
+            box-shadow: 0 1px 0 #001122, 0 0 20px rgba(0, 200, 255, 0.9);
+        }
+
+        .btn-slow {
+            background: linear-gradient(180deg, #aa2200 0%, #551100 100%);
+            border-color: #ff5500;
+            box-shadow: 0 4px 0 #220500, 0 0 12px rgba(255, 85, 0, 0.4);
+        }
+        .btn-slow:active, .btn-slow.active {
+            background: linear-gradient(180deg, #ff4400 0%, #992200 100%);
+            box-shadow: 0 1px 0 #220500, 0 0 20px rgba(255, 100, 0, 0.9);
+        }
+
+        canvas {
+            image-rendering: pixelated;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col items-center justify-between p-2 sm:p-4 relative">
+
+    <!-- CRT Scanlines Overlay -->
+    <div id="crtOverlay" class="crt-overlay fixed inset-0 z-40"></div>
+
+    <!-- Top HUD Bar -->
+    <header class="w-full max-w-4xl flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-gray-950/90 rounded-xl border border-cyan-500/40 shadow-lg z-30">
+        <!-- Score & High Score -->
+        <div class="flex items-center gap-4 sm:gap-6">
+            <div>
+                <div class="text-[10px] sm:text-xs text-cyan-400 arcade-font tracking-wider">1UP SCORE</div>
+                <div id="scoreDisplay" class="text-sm sm:text-lg text-white arcade-font neon-text-cyan mt-0.5">000000</div>
+            </div>
+            <div>
+                <div class="text-[10px] sm:text-xs text-pink-400 arcade-font tracking-wider">HIGH SCORE</div>
+                <div id="highScoreDisplay" class="text-sm sm:text-lg text-pink-200 arcade-font neon-text-pink mt-0.5">010000</div>
+            </div>
+        </div>
+
+        <!-- Claimed Percentage Meter -->
+        <div class="flex-1 min-w-[140px] max-w-xs mx-2">
+            <div class="flex justify-between items-baseline text-[10px] sm:text-xs arcade-font mb-1">
+                <span class="text-yellow-300">CLAIMED</span>
+                <span>
+                    <span id="claimedDisplay" class="text-white text-xs sm:text-sm">0.0%</span>
+                    <span class="text-gray-400">/</span>
+                    <span id="targetDisplay" class="text-green-400">75%</span>
+                </span>
+            </div>
+            <div class="w-full h-3 bg-gray-900 rounded-full overflow-hidden border border-gray-700 relative">
+                <!-- Target threshold marker -->
+                <div id="targetMarker" class="absolute top-0 bottom-0 w-0.5 bg-yellow-400 z-10" style="left: 75%;"></div>
+                <div id="claimedBar" class="h-full bg-gradient-to-r from-cyan-500 via-blue-500 to-emerald-400 transition-all duration-200" style="width: 0%;"></div>
+            </div>
+        </div>
+
+        <!-- Level, Lives & Utility Buttons -->
+        <div class="flex items-center gap-3 sm:gap-4">
+            <div class="text-center">
+                <div class="text-[10px] text-emerald-400 arcade-font">LVL</div>
+                <div id="levelDisplay" class="text-sm sm:text-base text-white arcade-font mt-0.5">1</div>
+            </div>
+            <div class="text-center">
+                <div class="text-[10px] text-amber-400 arcade-font">LIVES</div>
+                <div id="livesDisplay" class="flex items-center gap-1 mt-1 text-amber-400 text-xs sm:text-sm">
+                    <!-- Diamonds rendered via JS -->
+                </div>
+            </div>
+            <div class="flex items-center gap-1.5 ml-1">
+                <button id="crtToggleBtn" title="CRT走査線切替" class="p-2 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-700 text-xs text-cyan-300 transition">
+                    CRT
+                </button>
+                <button id="muteToggleBtn" title="サウンド切替" class="p-2 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-700 text-xs text-yellow-300 transition">
+                    🔊
+                </button>
+                <button id="pauseToggleBtn" title="一時停止 (P)" class="p-2 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-700 text-xs text-white transition">
+                    ⏸
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Playfield Container -->
+    <main class="relative flex-1 w-full max-w-4xl my-2 flex items-center justify-center overflow-hidden">
+        <div id="canvasWrapper" class="relative w-full h-full flex items-center justify-center">
+            <canvas id="gameCanvas" class="rounded-lg neon-border bg-black shadow-2xl"></canvas>
+
+            <!-- Start / Title Screen Overlay -->
+            <div id="startOverlay" class="absolute inset-0 bg-black/85 backdrop-blur-sm rounded-lg flex flex-col items-center justify-center p-4 sm:p-6 text-center z-20">
+                <h1 class="text-5xl sm:text-7xl font-black arcade-font text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-pink-500 to-yellow-400 drop-shadow-[0_0_20px_rgba(0,243,255,0.6)] mb-4">
+                    ZINTORY
+                </h1>
+                <p class="text-xs sm:text-sm text-gray-300 max-w-md mb-5 leading-relaxed">
+                    線の「<span class="text-cyan-400 font-bold">TORY</span>」を引いて陣地を囲み、<span class="text-yellow-300 font-bold">75%以上</span>の領域を確保せよ！<br>
+                    幾何学生命体 <span class="text-pink-400 font-bold">ZYAM</span> や外周の <span class="text-amber-400 font-bold">TENN</span> に触れるとミス。
+                </p>
+
+                <!-- Controls Legend -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-lg mb-6 text-left text-xs bg-gray-900/90 p-3.5 rounded-xl border border-gray-800">
+                    <div class="flex items-center gap-2">
+                        <span class="px-2 py-1 bg-gray-800 rounded text-cyan-300 font-mono font-bold">矢印 / WASD</span>
+                        <span class="text-gray-300">TORY移動</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="px-2 py-1 bg-blue-950 border border-blue-500 rounded text-blue-300 font-mono font-bold">SPACE</span>
+                        <span class="text-gray-300">FAST DRAW (1倍得点)</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="px-2 py-1 bg-orange-950 border border-orange-500 rounded text-orange-300 font-mono font-bold">SHIFT / Z</span>
+                        <span class="text-gray-300">SLOW DRAW (2倍得点)</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="px-2 py-1 bg-red-950 border border-red-500 rounded text-red-300 font-mono font-bold">注意！</span>
+                        <span class="text-gray-300">描画中に止まると導火線が迫る</span>
+                    </div>
+                </div>
+
+                <button id="startGameBtn" class="px-8 py-4 rounded-xl arcade-font text-sm sm:text-base text-black bg-gradient-to-r from-cyan-400 to-emerald-400 hover:from-cyan-300 hover:to-emerald-300 shadow-[0_0_25px_rgba(0,243,255,0.7)] transform hover:scale-105 active:scale-95 transition cursor-pointer">
+                    INSERT COIN / START
+                </button>
+            </div>
+
+            <!-- Pause Overlay -->
+            <div id="pauseOverlay" class="hidden absolute inset-0 bg-black/75 backdrop-blur-xs rounded-lg flex flex-col items-center justify-center p-6 text-center z-20">
+                <h2 class="text-3xl sm:text-4xl arcade-font text-yellow-300 neon-text-yellow mb-4">PAUSED</h2>
+                <p class="text-sm text-gray-300 mb-6">ゲーム一時停止中</p>
+                <button id="resumeGameBtn" class="px-6 py-3 rounded-xl arcade-font text-xs sm:text-sm text-black bg-cyan-400 hover:bg-cyan-300 shadow-lg transition cursor-pointer">
+                    RESUME (P)
+                </button>
+            </div>
+
+            <!-- Stage Clear Overlay -->
+            <div id="stageClearOverlay" class="hidden absolute inset-0 bg-black/80 backdrop-blur-sm rounded-lg flex flex-col items-center justify-center p-6 text-center z-20">
+                <div class="text-xs arcade-font text-emerald-400 mb-2">AREA SECURED!</div>
+                <h2 class="text-2xl sm:text-4xl arcade-font text-white neon-text-cyan mb-4">STAGE CLEAR</h2>
+                <div class="bg-gray-900/90 border border-cyan-500/40 rounded-xl p-4 mb-6 w-full max-w-xs space-y-2 text-xs sm:text-sm arcade-font">
+                    <div class="flex justify-between">
+                        <span class="text-gray-400">CLAIMED:</span>
+                        <span id="clearClaimedText" class="text-cyan-300">82.4%</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-400">BONUS:</span>
+                        <span id="clearBonusText" class="text-yellow-300">+7400</span>
+                    </div>
+                </div>
+                <button id="nextStageBtn" class="px-6 py-3.5 rounded-xl arcade-font text-xs sm:text-sm text-black bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-110 shadow-lg transition cursor-pointer">
+                    NEXT LEVEL ▶
+                </button>
+            </div>
+
+            <!-- Game Over Overlay -->
+            <div id="gameOverOverlay" class="hidden absolute inset-0 bg-black/85 backdrop-blur-sm rounded-lg flex flex-col items-center justify-center p-6 text-center z-20">
+                <h2 class="text-3xl sm:text-5xl arcade-font text-pink-500 neon-text-pink mb-3">GAME OVER</h2>
+                <p id="newRecordBadge" class="hidden text-xs arcade-font text-yellow-300 neon-text-yellow mb-3 animate-pulse">★ NEW HIGH SCORE! ★</p>
+                <div class="bg-gray-900/90 border border-pink-500/40 rounded-xl p-4 mb-6 w-full max-w-xs space-y-2 text-xs sm:text-sm arcade-font">
+                    <div class="flex justify-between">
+                        <span class="text-gray-400">FINAL SCORE:</span>
+                        <span id="finalScoreText" class="text-white">0</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-400">REACHED LVL:</span>
+                        <span id="finalLevelText" class="text-cyan-400">1</span>
+                    </div>
+                </div>
+                <button id="restartGameBtn" class="px-7 py-3.5 rounded-xl arcade-font text-xs sm:text-sm text-white bg-gradient-to-r from-pink-600 to-purple-600 hover:from-pink-500 hover:to-purple-500 shadow-[0_0_20px_rgba(255,0,127,0.6)] transition cursor-pointer">
+                    PLAY AGAIN
+                </button>
+            </div>
+        </div>
+    </main>
+
+    <!-- Bottom Touch / On-Screen Arcade Controls (Responsive for Mobile & Mouse) -->
+    <footer class="w-full max-w-4xl flex items-center justify-between gap-2 px-2 py-1.5 bg-gray-950/90 rounded-2xl border border-gray-800 z-30">
+        <!-- D-Pad -->
+        <div class="grid grid-cols-3 gap-1.5 w-36 h-28 sm:w-40 sm:h-32">
+            <div></div>
+            <button id="btnUp" class="arcade-btn rounded-xl flex items-center justify-center text-cyan-300 text-lg font-bold" aria-label="Up">▲</button>
+            <div></div>
+            <button id="btnLeft" class="arcade-btn rounded-xl flex items-center justify-center text-cyan-300 text-lg font-bold" aria-label="Left">◀</button>
+            <div class="rounded-xl bg-gray-900/60 border border-gray-800 flex items-center justify-center">
+                <div class="w-2.5 h-2.5 rounded-full bg-cyan-500/40"></div>
+            </div>
+            <button id="btnRight" class="arcade-btn rounded-xl flex items-center justify-center text-cyan-300 text-lg font-bold" aria-label="Right">▶</button>
+            <div></div>
+            <button id="btnDown" class="arcade-btn rounded-xl flex items-center justify-center text-cyan-300 text-lg font-bold" aria-label="Down">▼</button>
+            <div></div>
+        </div>
+
+        <!-- Center Status Hint -->
+        <div class="hidden md:flex flex-col items-center text-center text-xs text-gray-400 space-y-1">
+            <div class="text-cyan-300 font-semibold">DRAWボタンを押しながら未開拓エリアへ移動</div>
+            <div>FAST = 青色 (1x) / SLOW = 橙色 (2x BONUS)</div>
+            <div class="text-[11px] text-gray-500">キーボード: 矢印キー + Space (Fast) / Shift・Z (Slow)</div>
+        </div>
+
+        <!-- Action Buttons: Fast Draw & Slow Draw -->
+        <div class="flex items-center gap-2.5 sm:gap-4 pr-1">
+            <button id="btnSlowDraw" class="arcade-btn btn-slow w-20 h-24 sm:w-24 sm:h-28 rounded-2xl flex flex-col items-center justify-center text-center p-1 cursor-pointer">
+                <span class="arcade-font text-[10px] sm:text-xs text-orange-200 font-bold">SLOW</span>
+                <span class="text-[10px] text-orange-300 font-bold mt-1">DRAW</span>
+                <span class="mt-1.5 px-1.5 py-0.5 rounded bg-black/40 text-[10px] text-yellow-300 font-mono">2x PTS</span>
+            </button>
+
+            <button id="btnFastDraw" class="arcade-btn btn-fast w-20 h-24 sm:w-24 sm:h-28 rounded-2xl flex flex-col items-center justify-center text-center p-1 cursor-pointer">
+                <span class="arcade-font text-[10px] sm:text-xs text-cyan-100 font-bold">FAST</span>
+                <span class="text-[10px] text-cyan-200 font-bold mt-1">DRAW</span>
+                <span class="mt-1.5 px-1.5 py-0.5 rounded bg-black/40 text-[10px] text-cyan-300 font-mono">1x PTS</span>
+            </button>
+        </div>
+    </footer>
+
+    <script>
+        /**
+         * ============================================================================
+         * QIX (クイックス) RETRO ARCADE ENGINE
+         * Single-file implementation with Grid Flood-Fill Polygon Capture,
+         * Morphing Vector Zyam, Edge-Patrolling Tenn, Fuse Hazard, and Web Audio Synth.
+         * ============================================================================
+         */
+
+        // --- WEB AUDIO SYNTHESIZER (Retro Arcade SFX) ---
+        class SoundEngine {
+            constructor() {
+                this.ctx = null;
+                this.muted = false;
+                this.lastMoveTick = 0;
+                this.lastFuseTick = 0;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioCtx();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            toggleMute() {
+                this.muted = !this.muted;
+                return this.muted;
+            }
+
+            playTone(freq, type, duration, vol = 0.1, slideFreq = null) {
+                if (this.muted || !this.ctx) return;
+                try {
+                    const now = this.ctx.currentTime;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = type;
+                    osc.frequency.setValueAtTime(freq, now);
+                    if (slideFreq) {
+                        osc.frequency.exponentialRampToValueAtTime(slideFreq, now + duration);
+                    }
+                    gain.gain.setValueAtTime(vol, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + duration);
+                } catch (e) {}
+            }
+
+            playMove(isDrawing, isSlow) {
+                if (this.muted || !this.ctx) return;
+                const now = performance.now();
+                if (now - this.lastMoveTick < 55) return;
+                this.lastMoveTick = now;
+
+                if (isDrawing) {
+                    const baseFreq = isSlow ? 320 : 480;
+                    this.playTone(baseFreq + Math.random() * 40, 'sawtooth', 0.05, 0.06);
+                } else {
+                    this.playTone(140, 'triangle', 0.03, 0.03);
+                }
+            }
+
+            playFuseSizzle() {
+                if (this.muted || !this.ctx) return;
+                const now = performance.now();
+                if (now - this.lastFuseTick < 80) return;
+                this.lastFuseTick = now;
+                this.playTone(850 + Math.random() * 600, 'square', 0.06, 0.07, 300);
+            }
+
+            playCapture(isSlow, percentGained) {
+                if (this.muted || !this.ctx) return;
+                const base = isSlow ? 523.25 : 440; // C5 or A4
+                const notes = [base, base * 1.25, base * 1.5, base * 2];
+                notes.forEach((n, idx) => {
+                    setTimeout(() => {
+                        this.playTone(n, 'square', 0.14, 0.12);
+                    }, idx * 55);
+                });
+            }
+
+            playExplosion() {
+                if (this.muted || !this.ctx) return;
+                // White noise burst + low frequency drop
+                try {
+                    const now = this.ctx.currentTime;
+                    const bufferSize = this.ctx.sampleRate * 0.45;
+                    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                    const data = buffer.getChannelData(0);
+                    for (let i = 0; i < bufferSize; i++) {
+                        data[i] = Math.random() * 2 - 1;
+                    }
+                    const noise = this.ctx.createBufferSource();
+                    noise.buffer = buffer;
+
+                    const filter = this.ctx.createBiquadFilter();
+                    filter.type = 'lowpass';
+                    filter.frequency.setValueAtTime(900, now);
+                    filter.frequency.exponentialRampToValueAtTime(80, now + 0.45);
+
+                    const gain = this.ctx.createGain();
+                    gain.gain.setValueAtTime(0.25, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+
+                    noise.connect(filter);
+                    filter.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    noise.start(now);
+                } catch (e) {}
+                this.playTone(150, 'sawtooth', 0.4, 0.15, 35);
+            }
+
+            playStageClear() {
+                if (this.muted || !this.ctx) return;
+                const melody = [523.25, 659.25, 783.99, 1046.50, 783.99, 1046.50];
+                melody.forEach((freq, i) => {
+                    setTimeout(() => {
+                        this.playTone(freq, 'square', 0.16, 0.12);
+                    }, i * 110);
+                });
+            }
+        }
+
+        const sound = new SoundEngine();
+
+        // --- LOGICAL PLAYFIELD CONSTANTS ---
+        // Using a discrete logical grid for ultra-reliable flood-fill, edge detection, and polygon fills
+        const GRID_W = 160;
+        const GRID_H = 120;
+        const TARGET_PERCENT = 75;
+
+        // Cell states in grid
+        const CELL_EMPTY = 0;       // Unclaimed territory
+        const CELL_BORDER = 1;      // Walkable boundary (outer wall or claimed perimeter)
+        const CELL_FAST_FILL = 2;   // Claimed via Fast Draw (Blue)
+        const CELL_SLOW_FILL = 3;   // Claimed via Slow Draw (Orange/Red)
+        const CELL_TRAIL = 4;       // Active Tory trail currently being drawn
+
+        // --- GAME STATE ---
+        const state = {
+            status: 'START', // 'START', 'PLAYING', 'PAUSED', 'STAGE_CLEAR', 'GAME_OVER'
+            score: 0,
+            highScore: parseInt(localStorage.getItem('zyam_high_score') || '10000', 10),
+            level: 1,
+            lives: 3,
+            claimedPercent: 0,
+            totalPlayableCells: (GRID_W - 2) * (GRID_H - 2),
+            grid: new Uint8Array(GRID_W * GRID_H),
+            
+            // Player state
+            player: {
+                x: Math.floor(GRID_W / 2),
+                y: GRID_H - 1,
+                drawing: false,
+                slowDraw: false,
+                trail: [], // Array of {x, y}
+                moveAccum: 0,
+                invulnTimer: 0
+            },
+
+            // Fuse state (chases player if they pause mid-draw)
+            fuse: {
+                active: false,
+                index: 0,
+                accum: 0,
+                idleTimer: 0
+            },
+
+            // Zyam entities (geometric bouncing line-art monsters)
+            zyames: [],
+
+            // Tenn entities (patrol along CELL_BORDER)
+            tenn: [],
+
+            // Visual particles & floating score popups
+            particles: [],
+            popups: [],
+            flashAlpha: 0,
+            flashColor: '#00f3ff',
+            shakeTimer: 0
+        };
+
+        // --- INPUT HANDLING ---
+        const keys = {
+            up: false,
+            down: false,
+            left: false,
+            right: false,
+            fastDraw: false,
+            slowDraw: false
+        };
+
+        // Direction priority stack so holding two arrows feels crisp
+        const dirStack = [];
+        function pushDir(dir) {
+            const idx = dirStack.indexOf(dir);
+            if (idx !== -1) dirStack.splice(idx, 1);
+            dirStack.push(dir);
+        }
+        function removeDir(dir) {
+            const idx = dirStack.indexOf(dir);
+            if (idx !== -1) dirStack.splice(idx, 1);
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+                e.preventDefault();
+            }
+            if (e.code === 'ArrowUp' || e.code === 'KeyW') { keys.up = true; pushDir('UP'); }
+            if (e.code === 'ArrowDown' || e.code === 'KeyS') { keys.down = true; pushDir('DOWN'); }
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') { keys.left = true; pushDir('LEFT'); }
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') { keys.right = true; pushDir('RIGHT'); }
+            if (e.code === 'Space') { keys.fastDraw = true; document.getElementById('btnFastDraw').classList.add('active'); }
+            if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyZ') {
+                keys.slowDraw = true;
+                document.getElementById('btnSlowDraw').classList.add('active');
+            }
+            if (e.code === 'KeyP') {
+                togglePause();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'ArrowUp' || e.code === 'KeyW') { keys.up = false; removeDir('UP'); }
+            if (e.code === 'ArrowDown' || e.code === 'KeyS') { keys.down = false; removeDir('DOWN'); }
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') { keys.left = false; removeDir('LEFT'); }
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') { keys.right = false; removeDir('RIGHT'); }
+            if (e.code === 'Space') { keys.fastDraw = false; document.getElementById('btnFastDraw').classList.remove('active'); }
+            if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyZ') {
+                keys.slowDraw = false;
+                document.getElementById('btnSlowDraw').classList.remove('active');
+            }
+        });
+
+        // Bind Touch / Mouse On-Screen Buttons
+        function bindHoldButton(elemId, onPress, onRelease) {
+            const el = document.getElementById(elemId);
+            const start = (e) => {
+                e.preventDefault();
+                sound.init();
+                el.classList.add('active');
+                onPress();
+            };
+            const end = (e) => {
+                e.preventDefault();
+                el.classList.remove('active');
+                onRelease();
+            };
+            el.addEventListener('mousedown', start);
+            el.addEventListener('mouseup', end);
+            el.addEventListener('mouseleave', end);
+            el.addEventListener('touchstart', start, { passive: false });
+            el.addEventListener('touchend', end, { passive: false });
+            el.addEventListener('touchcancel', end, { passive: false });
+        }
+
+        bindHoldButton('btnUp', () => { keys.up = true; pushDir('UP'); }, () => { keys.up = false; removeDir('UP'); });
+        bindHoldButton('btnDown', () => { keys.down = true; pushDir('DOWN'); }, () => { keys.down = false; removeDir('DOWN'); });
+        bindHoldButton('btnLeft', () => { keys.left = true; pushDir('LEFT'); }, () => { keys.left = false; removeDir('LEFT'); });
+        bindHoldButton('btnRight', () => { keys.right = true; pushDir('RIGHT'); }, () => { keys.right = false; removeDir('RIGHT'); });
+        bindHoldButton('btnFastDraw', () => { keys.fastDraw = true; }, () => { keys.fastDraw = false; });
+        bindHoldButton('btnSlowDraw', () => { keys.slowDraw = true; }, () => { keys.slowDraw = false; });
+
+        // --- GRID HELPER FUNCTIONS ---
+        function idx(x, y) {
+            return y * GRID_W + x;
+        }
+
+        function inBounds(x, y) {
+            return x >= 0 && x < GRID_W && y >= 0 && y < GRID_H;
+        }
+
+        function getCell(x, y) {
+            if (!inBounds(x, y)) return -1;
+            return state.grid[y * GRID_W + x];
+        }
+
+        function setCell(x, y, val) {
+            if (inBounds(x, y)) {
+                state.grid[y * GRID_W + x] = val;
+            }
+        }
+
+        // Check if a cell is currently an active outer border (adjacent to at least one CELL_EMPTY)
+        function isWalkableBorder(x, y) {
+            if (getCell(x, y) !== CELL_BORDER) return false;
+            // Check 8-neighborhood for any CELL_EMPTY
+            for (let dy = -1; dy <= 1; dy++) {
+                for (let dx = -1; dx <= 1; dx++) {
+                    if (dx === 0 && dy === 0) continue;
+                    const nx = x + dx;
+                    const ny = y + dy;
+                    if (inBounds(nx, ny) && getCell(nx, ny) === CELL_EMPTY) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        // --- LEVEL & ENTITY INITIALIZATION ---
+        function initLevel(level) {
+            state.grid.fill(CELL_EMPTY);
+
+            // Outer frame is CELL_BORDER
+            for (let x = 0; x < GRID_W; x++) {
+                setCell(x, 0, CELL_BORDER);
+                setCell(x, GRID_H - 1, CELL_BORDER);
+            }
+            for (let y = 0; y < GRID_H; y++) {
+                setCell(0, y, CELL_BORDER);
+                setCell(GRID_W - 1, y, CELL_BORDER);
+            }
+
+            // Reset player at bottom center
+            state.player.x = Math.floor(GRID_W / 2);
+            state.player.y = GRID_H - 1;
+            state.player.drawing = false;
+            state.player.trail = [];
+            state.player.invulnTimer = 1.5;
+
+            state.fuse.active = false;
+            state.fuse.index = 0;
+            state.fuse.idleTimer = 0;
+
+            state.claimedPercent = 0;
+            state.particles = [];
+            state.popups = [];
+
+            // Spawn Zyam (1 Zyam on levels 1-2, 2 Zyames from level 3+)
+            state.zyames = [];
+            const numZyam = level >= 3 ? 2 : 1;
+            for (let i = 0; i < numZyam; i++) {
+                const startX = GRID_W * (numZyam === 1 ? 0.5 : (i === 0 ? 0.35 : 0.65));
+                const startY = GRID_H * 0.42;
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 28 + level * 4.5;
+                const history = [];
+                for (let h = 0; h < 7; h++) {
+                    history.push({
+                        x1: startX - 8, y1: startY - 5,
+                        x2: startX + 8, y2: startY + 5,
+                        hue: (h * 45) % 360
+                    });
+                }
+                state.zyames.push({
+                    x: startX,
+                    y: startY,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    angle: Math.random() * Math.PI * 2,
+                    vAngle: (Math.random() > 0.5 ? 1 : -1) * (2.5 + level * 0.3),
+                    radius: 10,
+                    history,
+                    hueOffset: i * 160
+                });
+            }
+
+            // Spawn Tenn along top border moving in opposite directions
+            state.tenn = [];
+            const numTenn = Math.min(4, 2 + Math.floor((level - 1) / 2));
+            for (let i = 0; i < numTenn; i++) {
+                const sx = i % 2 === 0 ? 15 : GRID_W - 16;
+                const sy = 0;
+                state.tenn.push({
+                    x: sx,
+                    y: sy,
+                    prevX: sx + (i % 2 === 0 ? -1 : 1),
+                    prevY: 0,
+                    accum: 0,
+                    speed: 26 + level * 2.5
+                });
+            }
+
+            updateHUD();
+        }
+
+        function startNewGame() {
+            sound.init();
+            state.score = 0;
+            state.level = 1;
+            state.lives = 3;
+            initLevel(1);
+            state.status = 'PLAYING';
+            hideAllOverlays();
+            updateHUD();
+        }
+
+        function hideAllOverlays() {
+            document.getElementById('startOverlay').classList.add('hidden');
+            document.getElementById('pauseOverlay').classList.add('hidden');
+            document.getElementById('stageClearOverlay').classList.add('hidden');
+            document.getElementById('gameOverOverlay').classList.add('hidden');
+        }
+
+        function togglePause() {
+            if (state.status === 'PLAYING') {
+                state.status = 'PAUSED';
+                document.getElementById('pauseOverlay').classList.remove('hidden');
+            } else if (state.status === 'PAUSED') {
+                state.status = 'PLAYING';
+                document.getElementById('pauseOverlay').classList.add('hidden');
+            }
+        }
+
+        // --- AREA CAPTURE & FLOOD FILL ALGORITHM ---
+        function completeToryCapture() {
+            const p = state.player;
+            const isSlow = p.slowDraw;
+            const fillType = isSlow ? CELL_SLOW_FILL : CELL_FAST_FILL;
+
+            // Convert trail cells into CELL_BORDER temporarily
+            for (const pt of p.trail) {
+                setCell(pt.x, pt.y, CELL_BORDER);
+            }
+
+            // Flood fill from all Zyam centers to mark cells reachable by Zyam
+            const visited = new Uint8Array(GRID_W * GRID_H);
+            const queue = [];
+
+            for (const q of state.zyames) {
+                const qx = Math.max(1, Math.min(GRID_W - 2, Math.round(q.x)));
+                const qy = Math.max(1, Math.min(GRID_H - 2, Math.round(q.y)));
+                // Find nearest CELL_EMPTY around Zyam center just in case
+                let seedX = qx, seedY = qy;
+                if (getCell(seedX, seedY) !== CELL_EMPTY) {
+                    outer: for (let r = 1; r <= 8; r++) {
+                        for (let dy = -r; dy <= r; dy++) {
+                            for (let dx = -r; dx <= r; dx++) {
+                                if (getCell(qx + dx, qy + dy) === CELL_EMPTY) {
+                                    seedX = qx + dx;
+                                    seedY = qy + dy;
+                                    break outer;
+                                }
+                            }
+                        }
+                    }
+                }
+                const sIdx = idx(seedX, seedY);
+                if (getCell(seedX, seedY) === CELL_EMPTY && !visited[sIdx]) {
+                    visited[sIdx] = 1;
+                    queue.push(seedX, seedY);
+                }
+            }
+
+            // BFS through CELL_EMPTY
+            let head = 0;
+            const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+            while (head < queue.length) {
+                const cx = queue[head++];
+                const cy = queue[head++];
+                for (let d = 0; d < 4; d++) {
+                    const nx = cx + dirs[d][0];
+                    const ny = cy + dirs[d][1];
+                    if (nx > 0 && nx < GRID_W - 1 && ny > 0 && ny < GRID_H - 1) {
+                        const nIdx = idx(nx, ny);
+                        if (!visited[nIdx] && state.grid[nIdx] === CELL_EMPTY) {
+                            visited[nIdx] = 1;
+                            queue.push(nx, ny);
+                        }
+                    }
+                }
+            }
+
+            // Any CELL_EMPTY not visited by Zyam is now captured!
+            let newlyCapturedCells = 0;
+            let totalFilledCells = 0;
+
+            for (let y = 1; y < GRID_H - 1; y++) {
+                for (let x = 1; x < GRID_W - 1; x++) {
+                    const i = idx(x, y);
+                    const cell = state.grid[i];
+                    if (cell === CELL_EMPTY) {
+                        if (!visited[i]) {
+                            state.grid[i] = fillType;
+                            newlyCapturedCells++;
+                            totalFilledCells++;
+                        }
+                    } else if (cell === CELL_FAST_FILL || cell === CELL_SLOW_FILL || cell === CELL_BORDER) {
+                        totalFilledCells++;
+                    }
+                }
+            }
+
+            // Clean up obsolete interior borders (CELL_BORDER that no longer touch CELL_EMPTY)
+            // Keep outer frame intact, convert interior enclosed borders to fillType for clean aesthetics
+            for (let y = 1; y < GRID_H - 1; y++) {
+                for (let x = 1; x < GRID_W - 1; x++) {
+                    if (getCell(x, y) === CELL_BORDER && !isWalkableBorder(x, y)) {
+                        setCell(x, y, fillType);
+                    }
+                }
+            }
+
+            // Calculate percentage & award points
+            const prevPercent = state.claimedPercent;
+            state.claimedPercent = Math.min(100, (totalFilledCells / state.totalPlayableCells) * 100);
+            const gainedPercent = Math.max(0.1, state.claimedPercent - prevPercent);
+
+            const multiplier = isSlow ? 2 : 1;
+            const pointsEarned = Math.round((newlyCapturedCells * 5 + p.trail.length * 10) * multiplier);
+            addScore(pointsEarned);
+
+            // Spawn floating popup & celebratory flash
+            state.popups.push({
+                x: p.x,
+                y: p.y,
+                text: `+${pointsEarned}${isSlow ? ' (2X!)' : ''}`,
+                color: isSlow ? '#ff9900' : '#00f3ff',
+                life: 1.2
+            });
+
+            spawnExplosion(p.x, p.y, isSlow ? '#ff7700' : '#00f3ff', 18);
+            state.flashAlpha = 0.22;
+            state.flashColor = isSlow ? '#ff6600' : '#00f3ff';
+            sound.playCapture(isSlow, gainedPercent);
+
+            // Reset drawing state
+            p.drawing = false;
+            p.trail = [];
+            state.fuse.active = false;
+            state.fuse.index = 0;
+            state.fuse.idleTimer = 0;
+
+            // Ensure Tenn stay snapped to valid walkable borders
+            relocateTrappedTenn();
+
+            updateHUD();
+
+            // Check Stage Clear condition
+            if (state.claimedPercent >= TARGET_PERCENT) {
+                triggerStageClear();
+            }
+        }
+
+        function relocateTrappedTenn() {
+            for (const sp of state.tenn) {
+                if (!isWalkableBorder(sp.x, sp.y)) {
+                    // Find nearest walkable border cell
+                    let bestDist = Infinity;
+                    let bestX = sp.x, bestY = sp.y;
+                    for (let y = 0; y < GRID_H; y++) {
+                        for (let x = 0; x < GRID_W; x++) {
+                            if (isWalkableBorder(x, y)) {
+                                const d = Math.hypot(x - sp.x, y - sp.y);
+                                if (d < bestDist && Math.hypot(x - state.player.x, y - state.player.y) > 20) {
+                                    bestDist = d;
+                                    bestX = x;
+                                    bestY = y;
+                                }
+                            }
+                        }
+                    }
+                    sp.x = bestX;
+                    sp.y = bestY;
+                    sp.prevX = bestX;
+                    sp.prevY = bestY;
+                }
+            }
+        }
+
+        function triggerStageClear() {
+            state.status = 'STAGE_CLEAR';
+            sound.playStageClear();
+
+            const extraPercent = Math.max(0, state.claimedPercent - TARGET_PERCENT);
+            const bonus = Math.round(extraPercent * 1000) + state.level * 1000;
+            addScore(bonus);
+
+            document.getElementById('clearClaimedText').textContent = `${state.claimedPercent.toFixed(1)}%`;
+            document.getElementById('clearBonusText').textContent = `+${bonus}`;
+            document.getElementById('stageClearOverlay').classList.remove('hidden');
+        }
+
+        function addScore(pts) {
+            state.score += pts;
+            if (state.score > state.highScore) {
+                state.highScore = state.score;
+                localStorage.setItem('zyam_high_score', String(state.highScore));
+            }
+            updateHUD();
+        }
+
+        // --- PLAYER DEATH & RESPAWN ---
+        function killPlayer() {
+            const p = state.player;
+            if (p.invulnTimer > 0) return;
+
+            sound.playExplosion();
+            spawnExplosion(p.x, p.y, '#ff007f', 36);
+            state.shakeTimer = 0.4;
+            state.flashAlpha = 0.45;
+            state.flashColor = '#ff0055';
+
+            // Clear unfinished trail back to CELL_EMPTY
+            if (p.drawing && p.trail.length > 0) {
+                for (let i = 1; i < p.trail.length; i++) {
+                    const pt = p.trail[i];
+                    if (getCell(pt.x, pt.y) === CELL_TRAIL) {
+                        setCell(pt.x, pt.y, CELL_EMPTY);
+                    }
+                }
+                // Snap player back to start of trail on the safe border
+                p.x = p.trail[0].x;
+                p.y = p.trail[0].y;
+            }
+
+            p.drawing = false;
+            p.trail = [];
+            state.fuse.active = false;
+            state.fuse.index = 0;
+            state.fuse.idleTimer = 0;
+
+            state.lives--;
+            updateHUD();
+
+            if (state.lives <= 0) {
+                state.status = 'GAME_OVER';
+                document.getElementById('finalScoreText').textContent = state.score;
+                document.getElementById('finalLevelText').textContent = state.level;
+                if (state.score >= state.highScore && state.score > 0) {
+                    document.getElementById('newRecordBadge').classList.remove('hidden');
+                } else {
+                    document.getElementById('newRecordBadge').classList.add('hidden');
+                }
+                document.getElementById('gameOverOverlay').classList.remove('hidden');
+            } else {
+                p.invulnTimer = 2.0;
+            }
+        }
+
+        // --- UPDATE SIMULATION LOOP ---
+        function update(dt) {
+            if (state.status !== 'PLAYING') return;
+
+            const p = state.player;
+            if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+            if (state.shakeTimer > 0) state.shakeTimer = Math.max(0, state.shakeTimer - dt);
+            if (state.flashAlpha > 0) state.flashAlpha = Math.max(0, state.flashAlpha - dt * 1.2);
+
+            // Determine active movement direction
+            const activeDir = dirStack.length > 0 ? dirStack[dirStack.length - 1] : null;
+            let dx = 0, dy = 0;
+            if (activeDir === 'UP') dy = -1;
+            else if (activeDir === 'DOWN') dy = 1;
+            else if (activeDir === 'LEFT') dx = -1;
+            else if (activeDir === 'RIGHT') dx = 1;
+
+            const wantDraw = keys.fastDraw || keys.slowDraw;
+            const wantSlow = keys.slowDraw && !keys.fastDraw;
+
+            // Player speed (cells per second)
+            const speed = p.drawing ? (p.slowDraw ? 24 : 44) : 48;
+            let movedThisFrame = false;
+
+            if (dx !== 0 || dy !== 0) {
+                p.moveAccum += speed * dt;
+                while (p.moveAccum >= 1) {
+                    p.moveAccum -= 1;
+                    const nx = p.x + dx;
+                    const ny = p.y + dy;
+
+                    if (!inBounds(nx, ny)) break;
+                    const targetCell = getCell(nx, ny);
+
+                    if (!p.drawing) {
+                        // Moving along safe border
+                        if (targetCell === CELL_BORDER && isWalkableBorder(nx, ny)) {
+                            p.x = nx;
+                            p.y = ny;
+                            movedThisFrame = true;
+                        } else if (targetCell === CELL_EMPTY && wantDraw) {
+                            // Launch into unclaimed territory!
+                            p.drawing = true;
+                            p.slowDraw = wantSlow;
+                            p.trail = [{ x: p.x, y: p.y }, { x: nx, y: ny }];
+                            setCell(nx, ny, CELL_TRAIL);
+                            p.x = nx;
+                            p.y = ny;
+                            movedThisFrame = true;
+                            state.fuse.active = false;
+                            state.fuse.idleTimer = 0;
+                        }
+                    } else {
+                        // Currently drawing a Tory trail in unclaimed territory
+                        if (targetCell === CELL_EMPTY) {
+                            p.trail.push({ x: nx, y: ny });
+                            setCell(nx, ny, CELL_TRAIL);
+                            p.x = nx;
+                            p.y = ny;
+                            movedThisFrame = true;
+                            state.fuse.idleTimer = 0;
+                        } else if (targetCell === CELL_BORDER) {
+                            // Reached a claimed border -> Complete the enclosure!
+                            p.x = nx;
+                            p.y = ny;
+                            p.trail.push({ x: nx, y: ny });
+                            completeToryCapture();
+                            break;
+                        } else if (targetCell === CELL_TRAIL) {
+                            // Cannot cross own trail
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (movedThisFrame) {
+                sound.playMove(p.drawing, p.slowDraw);
+            }
+
+            // Fuse Mechanic: If drawing and stationary, Fuse ignites and chases along trail
+            if (p.drawing) {
+                if (!movedThisFrame) {
+                    state.fuse.idleTimer += dt;
+                    if (state.fuse.idleTimer > 0.35 && !state.fuse.active) {
+                        state.fuse.active = true;
+                        state.fuse.index = 0;
+                        state.fuse.accum = 0;
+                    }
+                }
+                if (state.fuse.active) {
+                    sound.playFuseSizzle();
+                    const fuseSpeed = 28 + state.level * 2;
+                    state.fuse.accum += fuseSpeed * dt;
+                    while (state.fuse.accum >= 1 && p.drawing) {
+                        state.fuse.accum -= 1;
+                        state.fuse.index++;
+                        const fPt = p.trail[state.fuse.index];
+                        if (fPt) {
+                            spawnExplosion(fPt.x, fPt.y, '#ffaa00', 2);
+                        }
+                        if (state.fuse.index >= p.trail.length - 1) {
+                            killPlayer();
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // Update Zyam entities
+            updateZyames(dt);
+
+            // Update Tenn entities
+            updateTenn(dt);
+
+            // Update Particles & Popups
+            updateEffects(dt);
+        }
+
+        function updateZyames(dt) {
+            const p = state.player;
+            for (const q of state.zyames) {
+                // Erratic velocity perturbation
+                if (Math.random() < 0.06) {
+                    const speed = Math.hypot(q.vx, q.vy);
+                    const angle = Math.atan2(q.vy, q.vx) + (Math.random() - 0.5) * 1.1;
+                    q.vx = Math.cos(angle) * speed;
+                    q.vy = Math.sin(angle) * speed;
+                }
+
+                let nextX = q.x + q.vx * dt;
+                let nextY = q.y + q.vy * dt;
+
+                // Bounce off non-empty cells (borders or claimed territory)
+                const checkX = Math.round(nextX);
+                const checkY = Math.round(q.y);
+                if (!inBounds(checkX, checkY) || (getCell(checkX, checkY) !== CELL_EMPTY && getCell(checkX, checkY) !== CELL_TRAIL)) {
+                    q.vx = -q.vx;
+                    nextX = q.x + q.vx * dt;
+                }
+
+                const checkX2 = Math.round(q.x);
+                const checkY2 = Math.round(nextY);
+                if (!inBounds(checkX2, checkY2) || (getCell(checkX2, checkY2) !== CELL_EMPTY && getCell(checkX2, checkY2) !== CELL_TRAIL)) {
+                    q.vy = -q.vy;
+                    nextY = q.y + q.vy * dt;
+                }
+
+                q.x = Math.max(2, Math.min(GRID_W - 3, nextX));
+                q.y = Math.max(2, Math.min(GRID_H - 3, nextY));
+                q.angle += q.vAngle * dt;
+
+                // Update geometric rotating line-art trail
+                const len = 9 + Math.sin(q.angle * 1.7) * 3;
+                const x1 = q.x + Math.cos(q.angle) * len;
+                const y1 = q.y + Math.sin(q.angle) * len;
+                const x2 = q.x - Math.cos(q.angle + 0.5) * len;
+                const y2 = q.y - Math.sin(q.angle + 0.5) * len;
+
+                q.hueOffset = (q.hueOffset + 180 * dt) % 360;
+                q.history.pop();
+                q.history.unshift({ x1, y1, x2, y2, hue: q.hueOffset });
+
+                // Collision check against active player Tory trail or player marker
+                if (p.drawing) {
+                    for (let i = 1; i < p.trail.length; i++) {
+                        const pt = p.trail[i];
+                        if (Math.hypot(pt.x - q.x, pt.y - q.y) < 7.5) {
+                            killPlayer();
+                            return;
+                        }
+                    }
+                }
+                if (Math.hypot(p.x - q.x, p.y - q.y) < 6.5) {
+                    killPlayer();
+                    return;
+                }
+            }
+        }
+
+        function updateTenn(dt) {
+            const p = state.player;
+            const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+
+            for (const sp of state.tenn) {
+                sp.accum += sp.speed * dt;
+                while (sp.accum >= 1) {
+                    sp.accum -= 1;
+
+                    // Gather adjacent walkable border cells
+                    const neighbors = [];
+                    for (const [ddx, ddy] of dirs) {
+                        const nx = sp.x + ddx;
+                        const ny = sp.y + ddy;
+                        if (isWalkableBorder(nx, ny)) {
+                            neighbors.push({ x: nx, y: ny });
+                        }
+                    }
+
+                    if (neighbors.length > 0) {
+                        // Prefer not immediately reversing direction unless at a dead end
+                        const forward = neighbors.filter(n => !(n.x === sp.prevX && n.y === sp.prevY));
+                        const chosen = forward.length > 0
+                            ? forward[Math.floor(Math.random() * forward.length)]
+                            : neighbors[0];
+                        sp.prevX = sp.x;
+                        sp.prevY = sp.y;
+                        sp.x = chosen.x;
+                        sp.y = chosen.y;
+                    }
+
+                    // Check collision with player (only when player is on border or starting trail)
+                    if (Math.hypot(sp.x - p.x, sp.y - p.y) <= 1.8) {
+                        killPlayer();
+                        return;
+                    }
+                }
+            }
+        }
+
+        function spawnExplosion(gx, gy, color, count) {
+            for (let i = 0; i < count; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 10 + Math.random() * 45;
+                state.particles.push({
+                    x: gx,
+                    y: gy,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    color,
+                    life: 0.4 + Math.random() * 0.4,
+                    maxLife: 0.8
+                });
+            }
+        }
+
+        function updateEffects(dt) {
+            for (let i = state.particles.length - 1; i >= 0; i--) {
+                const pt = state.particles[i];
+                pt.x += pt.vx * dt;
+                pt.y += pt.vy * dt;
+                pt.life -= dt;
+                if (pt.life <= 0) state.particles.splice(i, 1);
+            }
+            for (let i = state.popups.length - 1; i >= 0; i--) {
+                const pop = state.popups[i];
+                pop.y -= 12 * dt;
+                pop.life -= dt;
+                if (pop.life <= 0) state.popups.splice(i, 1);
+            }
+        }
+
+        // --- HUD & CANVAS RENDERING ---
+        function updateHUD() {
+            document.getElementById('scoreDisplay').textContent = String(state.score).padStart(6, '0');
+            document.getElementById('highScoreDisplay').textContent = String(state.highScore).padStart(6, '0');
+            document.getElementById('levelDisplay').textContent = state.level;
+            document.getElementById('claimedDisplay').textContent = `${state.claimedPercent.toFixed(1)}%`;
+            document.getElementById('claimedBar').style.width = `${Math.min(100, state.claimedPercent)}%`;
+
+            const livesEl = document.getElementById('livesDisplay');
+            livesEl.innerHTML = '';
+            for (let i = 0; i < Math.max(0, state.lives); i++) {
+                const span = document.createElement('span');
+                span.textContent = '◆';
+                span.className = 'text-amber-400 drop-shadow-[0_0_5px_rgba(251,191,36,0.8)]';
+                livesEl.appendChild(span);
+            }
+        }
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        function resizeCanvas() {
+            const wrapper = document.getElementById('canvasWrapper');
+            const rect = wrapper.getBoundingClientRect();
+            const aspect = GRID_W / GRID_H; // 4:3 classic arcade aspect ratio
+            let w = rect.width;
+            let h = rect.height;
+
+            if (w / h > aspect) {
+                w = h * aspect;
+            } else {
+                h = w / aspect;
+            }
+
+            canvas.width = Math.floor(w);
+            canvas.height = Math.floor(h);
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+
+        function render(timestamp) {
+            const cw = canvas.width;
+            const ch = canvas.height;
+            const cellW = cw / GRID_W;
+            const cellH = ch / GRID_H;
+
+            ctx.save();
+
+            // Screen shake on explosion
+            if (state.shakeTimer > 0) {
+                const mag = state.shakeTimer * 14;
+                ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+            }
+
+            // Clear background
+            ctx.fillStyle = '#04040a';
+            ctx.fillRect(0, 0, cw, ch);
+
+            // Subtle retro grid lines in unclaimed space
+            ctx.strokeStyle = 'rgba(0, 243, 255, 0.04)';
+            ctx.lineWidth = 1;
+            const step = 10;
+            for (let gx = step; gx < GRID_W; gx += step) {
+                ctx.beginPath();
+                ctx.moveTo(gx * cellW, 0);
+                ctx.lineTo(gx * cellW, ch);
+                ctx.stroke();
+            }
+            for (let gy = step; gy < GRID_H; gy += step) {
+                ctx.beginPath();
+                ctx.moveTo(0, gy * cellH);
+                ctx.lineTo(cw, gy * cellH);
+                ctx.stroke();
+            }
+
+            // Render Claimed Areas & Borders
+            const rainbowPhase = timestamp * 0.06;
+            for (let y = 0; y < GRID_H; y++) {
+                for (let x = 0; x < GRID_W; x++) {
+                    const cell = state.grid[y * GRID_W + x];
+                    if (cell === CELL_EMPTY) continue;
+
+                    if (cell === CELL_FAST_FILL) {
+                        const hue = ((x * 2.2 + y * 2.2 + rainbowPhase) % 360 + 360) % 360;
+                        const lightness = ((x + y) % 2 === 0) ? 42 : 48;
+                        ctx.fillStyle = `hsl(${hue}, 85%, ${lightness}%)`;
+                        ctx.fillRect(x * cellW, y * cellH, cellW + 0.6, cellH + 0.6);
+                    } else if (cell === CELL_SLOW_FILL) {
+                        const hue = ((x * 2.8 - y * 2.8 - rainbowPhase * 1.4) % 360 + 360) % 360;
+                        const sparkle = Math.sin(timestamp * 0.01 + x * 0.4 + y * 0.4) > 0.85 ? 74 : (((x + y) % 2 === 0) ? 54 : 62);
+                        ctx.fillStyle = `hsl(${hue}, 100%, ${sparkle}%)`;
+                        ctx.fillRect(x * cellW, y * cellH, cellW + 0.6, cellH + 0.6);
+                    } else if (cell === CELL_BORDER) {
+                        ctx.fillStyle = '#e2f8ff';
+                        ctx.fillRect(x * cellW, y * cellH, cellW + 0.6, cellH + 0.6);
+                    } else if (cell === CELL_TRAIL) {
+                        ctx.fillStyle = state.player.slowDraw ? '#ff7700' : '#00f3ff';
+                        ctx.fillRect(x * cellW, y * cellH, cellW + 0.6, cellH + 0.6);
+                    }
+                }
+            }
+
+            // Render Active Tory Line with Neon Glow
+            const p = state.player;
+            if (p.drawing && p.trail.length > 1) {
+                ctx.save();
+                ctx.strokeStyle = p.slowDraw ? '#ff8800' : '#00f3ff';
+                ctx.shadowColor = p.slowDraw ? '#ff5500' : '#00f3ff';
+                ctx.shadowBlur = 10;
+                ctx.lineWidth = Math.max(2, cellW * 0.9);
+                ctx.beginPath();
+                p.trail.forEach((pt, i) => {
+                    const px = (pt.x + 0.5) * cellW;
+                    const py = (pt.y + 0.5) * cellH;
+                    if (i === 0) ctx.moveTo(px, py);
+                    else ctx.lineTo(px, py);
+                });
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            // Render Fuse Spark if active
+            if (p.drawing && state.fuse.active && p.trail[state.fuse.index]) {
+                const fPt = p.trail[state.fuse.index];
+                const fx = (fPt.x + 0.5) * cellW;
+                const fy = (fPt.y + 0.5) * cellH;
+                ctx.save();
+                ctx.fillStyle = '#ffee00';
+                ctx.shadowColor = '#ff4400';
+                ctx.shadowBlur = 14;
+                ctx.beginPath();
+                ctx.arc(fx, fy, cellW * 1.6 + Math.sin(timestamp * 0.05) * 2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            // Render Zyam Entities (Classic Rainbow Vector Polygons)
+            for (const q of state.zyames) {
+                ctx.save();
+                ctx.lineWidth = Math.max(2, cellW * 0.55);
+                q.history.forEach((seg, idx) => {
+                    const alpha = 1 - idx / q.history.length;
+                    ctx.strokeStyle = `hsla(${seg.hue}, 100%, 60%, ${alpha})`;
+                    ctx.shadowColor = `hsla(${seg.hue}, 100%, 50%, ${alpha * 0.8})`;
+                    ctx.shadowBlur = 8;
+                    ctx.beginPath();
+                    ctx.moveTo((seg.x1 + 0.5) * cellW, (seg.y1 + 0.5) * cellH);
+                    ctx.lineTo((seg.x2 + 0.5) * cellW, (seg.y2 + 0.5) * cellH);
+                    ctx.stroke();
+                });
+                ctx.restore();
+            }
+
+            // Render Tenn Enemies (Spinning Electric Stars along Border)
+            for (const sp of state.tenn) {
+                const sx = (sp.x + 0.5) * cellW;
+                const sy = (sp.y + 0.5) * cellH;
+                const rad = Math.max(5, cellW * 1.45);
+                ctx.save();
+                ctx.translate(sx, sy);
+                ctx.rotate(timestamp * 0.012);
+                ctx.strokeStyle = '#ff2a85';
+                ctx.fillStyle = '#ffe600';
+                ctx.shadowColor = '#ff007f';
+                ctx.shadowBlur = 12;
+                ctx.lineWidth = 2;
+
+                ctx.beginPath();
+                for (let i = 0; i < 8; i++) {
+                    const r = i % 2 === 0 ? rad : rad * 0.38;
+                    const a = (i * Math.PI) / 4;
+                    if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+                    else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+                }
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            // Render Player Marker (Diamond)
+            const blinkSkip = p.invulnTimer > 0 && Math.floor(timestamp / 80) % 2 === 0;
+            if (!blinkSkip) {
+                const px = (p.x + 0.5) * cellW;
+                const py = (p.y + 0.5) * cellH;
+                const pRad = Math.max(5, cellW * 1.4);
+
+                ctx.save();
+                ctx.translate(px, py);
+                ctx.fillStyle = p.drawing ? (p.slowDraw ? '#ff9900' : '#00f3ff') : '#ffffff';
+                ctx.strokeStyle = '#ff007f';
+                ctx.shadowColor = '#00f3ff';
+                ctx.shadowBlur = 12;
+                ctx.lineWidth = 2;
+
+                ctx.beginPath();
+                ctx.moveTo(0, -pRad);
+                ctx.lineTo(pRad, 0);
+                ctx.lineTo(0, pRad);
+                ctx.lineTo(-pRad, 0);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            // Render Particles
+            for (const pt of state.particles) {
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+                ctx.fillStyle = pt.color;
+                ctx.fillRect(pt.x * cellW, pt.y * cellH, cellW * 0.9, cellH * 0.9);
+                ctx.restore();
+            }
+
+            // Render Floating Score Popups
+            for (const pop of state.popups) {
+                ctx.save();
+                ctx.globalAlpha = Math.min(1, pop.life);
+                ctx.fillStyle = pop.color;
+                ctx.font = `bold ${Math.max(11, Math.floor(cellW * 2.5))}px "Press Start 2P", sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.shadowColor = '#000';
+                ctx.shadowBlur = 4;
+                ctx.fillText(pop.text, (pop.x + 0.5) * cellW, (pop.y + 0.5) * cellH);
+                ctx.restore();
+            }
+
+            // Screen Flash Overlay
+            if (state.flashAlpha > 0) {
+                ctx.fillStyle = state.flashColor;
+                ctx.globalAlpha = state.flashAlpha;
+                ctx.fillRect(0, 0, cw, ch);
+            }
+
+            ctx.restore();
+        }
+
+        // --- MAIN ANIMATION LOOP ---
+        let lastTime = 0;
+        function gameLoop(timestamp) {
+            if (!lastTime) lastTime = timestamp;
+            const dt = Math.min(0.05, (timestamp - lastTime) / 1000);
+            lastTime = timestamp;
+
+            update(dt);
+            render(timestamp);
+            requestAnimationFrame(gameLoop);
+        }
+
+        // --- UI BUTTON LISTENERS ---
+        document.getElementById('startGameBtn').addEventListener('click', startNewGame);
+        document.getElementById('restartGameBtn').addEventListener('click', startNewGame);
+        document.getElementById('resumeGameBtn').addEventListener('click', togglePause);
+        document.getElementById('pauseToggleBtn').addEventListener('click', togglePause);
+
+        document.getElementById('nextStageBtn').addEventListener('click', () => {
+            sound.init();
+            state.level++;
+            initLevel(state.level);
+            state.status = 'PLAYING';
+            hideAllOverlays();
+            updateHUD();
+        });
+
+        document.getElementById('muteToggleBtn').addEventListener('click', (e) => {
+            sound.init();
+            const isMuted = sound.toggleMute();
+            e.target.textContent = isMuted ? '🔇' : '🔊';
+        });
+
+        document.getElementById('crtToggleBtn').addEventListener('click', () => {
+            const crt = document.getElementById('crtOverlay');
+            crt.classList.toggle('hidden');
+        });
+
+        // Boot up on window load
+        window.onload = function () {
+            resizeCanvas();
+            initLevel(1);
+            updateHUD();
+            requestAnimationFrame(gameLoop);
+        };
+    </script>
+</body>
+</html>
